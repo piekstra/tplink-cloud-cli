@@ -153,7 +153,9 @@ The pre-0.2 `-t/--table` flag is accepted as a no-op for one major version.
 ## Exit codes
 
 0 ok · 1 unexpected · 2 usage · 3 auth (run `tplc auth login`; also a login
-parked for an MFA code) · 4 not found (device, rule, room) · 5 upstream
+parked for an MFA code; a keychain dialog nobody answered, `key_not_read`, which
+needs the dialog answered, not a new sign-in; another account signed in while
+the command ran, `account_mismatch`) · 4 not found (device, rule, room) · 5 upstream
 (cloud or device error, device answered nothing) · 6 confirmation required
 (a room write without `--force` in a non-interactive run).
 
@@ -244,7 +246,9 @@ and `kind: "other"` for a model the CLI calls a plug because it does not know it
 from the OS keychain (service `piekstra.tplc`), renews an expired token there under a lock every
 `tplc` process shares, and asks for nothing itself. When the session ends the tools say so and ask you
 to run it again. On macOS a program the keychain has not seen asks once per item, for the read and for
-the write a renewal makes; choose Always Allow for each.
+the write a renewal makes; choose Always Allow for each. With no terminal attached, a keychain read
+waits 60 seconds for that answer and then ends with exit 3 (`key_not_read`); answer the dialog before
+running it again. `TPLC_KEYCHAIN_WAIT` sets another wait in seconds, `0` for none.
 
 **Claude Code.** Add the `tplink-cloud-cli` plugin from the
 [piekstra plugin marketplace](https://github.com/piekstra/claude-plugins):
@@ -318,4 +322,5 @@ safety rules for working *on* this repo: [AGENTS.md](AGENTS.md).
 
 ## License
 
-GPL-3.0 — see [LICENSE](LICENSE).
+GPL-3.0 — see [LICENSE](LICENSE). The built `tplc` also links cli-common's `pk-cli-*` crates,
+which are AGPL-3.0-only; GPL-3.0 section 13 permits the combination.
