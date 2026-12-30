@@ -1,6 +1,6 @@
 [package]
 name = "tplink-cloud-cli"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 rust-version = "1.89"
 description = "TP-Link Kasa and Tapo smart-home devices from the terminal, over the TP-Link cloud API. Keychain-secured, agent-friendly."
@@ -24,13 +24,13 @@ clap = { version = "4", features = ["derive", "env"] }
 clap_complete = "4"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-pk-cli-core = { git = "https://github.com/piekstra/cli-common", tag = "v0.29.0", features = ["reqwest"] }
-pk-cli-secrets = { git = "https://github.com/piekstra/cli-common", tag = "v0.29.0" }
-pk-cli-config = { git = "https://github.com/piekstra/cli-common", tag = "v0.29.0" }
-pk-cli-selfupdate = { git = "https://github.com/piekstra/cli-common", tag = "v0.29.0" }
-pk-cli-auth = { git = "https://github.com/piekstra/cli-common", tag = "v0.29.0" }
+pk-cli-core = { git = "https://github.com/piekstra/cli-common", tag = "v0.60.0", features = ["reqwest"] }
+pk-cli-secrets = { git = "https://github.com/piekstra/cli-common", tag = "v0.60.0" }
+pk-cli-config = { git = "https://github.com/piekstra/cli-common", tag = "v0.60.0" }
+pk-cli-selfupdate = { git = "https://github.com/piekstra/cli-common", tag = "v0.60.0" }
+pk-cli-auth = { git = "https://github.com/piekstra/cli-common", tag = "v0.60.0" }
 # `tplc mcp`: the MCP profile's tools over the same reads and control calls (DESIGN.md §1.9).
-pk-cli-mcp = { git = "https://github.com/piekstra/cli-common", tag = "v0.29.0", features = ["stdio", "http"] }
+pk-cli-mcp = { git = "https://github.com/piekstra/cli-common", tag = "v0.60.0", features = ["stdio", "http"] }
 schemars = "1"
 
 # The vendor client is async: the cloud round-trips fan out over two clouds
@@ -47,12 +47,14 @@ md-5 = "0.10"
 base64 = "0.22"
 hex = "0.4"
 uuid = { version = "1", features = ["v4"] }
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# The local calendar's year and month, for `energy`'s defaults. rmcp already builds jiff;
+# these features read the system's time zone, from a bundled database on Windows.
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 thiserror = "2"
 
 [dev-dependencies]
 # The MCP profile's conformance checks, for the tests only.
-pk-cli-mcp = { git = "https://github.com/piekstra/cli-common", tag = "v0.29.0", features = ["test-util"] }
+pk-cli-mcp = { git = "https://github.com/piekstra/cli-common", tag = "v0.60.0", features = ["test-util"] }
 assert_cmd = "2"
 predicates = "3"
 tempfile = "3"

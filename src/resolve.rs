@@ -173,9 +173,11 @@ pub async fn fetch_devices<S: SecretItems>(
 }
 
 /// Tapo's list failing, with what to do about it. A retry does nothing for a lapsed session.
+/// An exit-3 error that carries its own remedy (an unanswered keychain dialog, a sign-in as
+/// another account) already says what to do, and a new sign-in is not it.
 fn tapo_gap(e: &CliError) -> String {
     let text = e.to_string();
-    let remedy = if matches!(e, CliError::Auth(_)) && !text.contains("auth login") {
+    let remedy = if e.is_auth() && e.remedy().is_none() && !text.contains("auth login") {
         " Run `tplc auth login` in a terminal."
     } else {
         ""
@@ -382,6 +384,24 @@ mod tests {
         assert_eq!(told.matches("auth login").count(), 1, "{told}");
         let down = tapo_gap(&CliError::Upstream("down".into()));
         assert!(!down.contains("auth login"), "{down}");
+    }
+
+    /// An exit-3 error with a reason and a remedy of its own gets no sign-in advice; one with
+    /// a reason and no remedy still does.
+    #[test]
+    fn a_tapo_gap_with_its_own_remedy_asks_for_no_sign_in() {
+        let unanswered = tapo_gap(
+            &CliError::Auth("the keychain's dialog was not answered".into())
+                .because(pk_cli_core::Reason::KeyNotRead)
+                .with_remedy("answer the dialog, then run the command again"),
+        );
+        assert!(!unanswered.contains("auth login"), "{unanswered}");
+        assert!(unanswered.contains("answer the dialog"), "{unanswered}");
+        let refused = tapo_gap(
+            &CliError::Auth("TP-Link refused the session".into())
+                .because(pk_cli_core::Reason::CredentialRefused),
+        );
+        assert!(refused.contains("`tplc auth login`"), "{refused}");
     }
 
     fn listed(id: &str, alias: &str, model: &str, child: Option<(&str, &str)>) -> Listed {

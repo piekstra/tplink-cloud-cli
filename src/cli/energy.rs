@@ -1,6 +1,5 @@
 //! `energy realtime|daily|monthly|summary` for devices with a meter.
 
-use chrono::Datelike;
 use clap::Subcommand;
 use pk_cli_core::CliError;
 use serde_json::{json, Map, Value};
@@ -38,6 +37,11 @@ pub enum EnergyCommand {
     Summary,
 }
 
+/// Today on the user's wall calendar, which TP-Link's year and month statistics follow.
+fn local_today() -> jiff::civil::Date {
+    jiff::ZonedDateTime::now().date()
+}
+
 fn rows<T: serde::Serialize>(data: &Value, key: &str, parse: impl Fn(&Value) -> T) -> Vec<Value> {
     data.get(key)
         .and_then(Value::as_array)
@@ -72,9 +76,9 @@ pub async fn handle(ctx: &Ctx<'_>, cmd: &EnergyCommand) -> Result<(), CliError> 
             year,
             month,
         } => {
-            let now = chrono::Local::now();
-            let y = year.unwrap_or(now.year());
-            let m = month.unwrap_or(now.month());
+            let today = local_today();
+            let y = year.unwrap_or(i32::from(today.year()));
+            let m = month.unwrap_or(today.month().unsigned_abs().into());
             let dev = resolve::resolve_device(ctx, device).await?;
             let data = dev
                 .get_power_usage_day(y, m)
@@ -89,7 +93,7 @@ pub async fn handle(ctx: &Ctx<'_>, cmd: &EnergyCommand) -> Result<(), CliError> 
             Ok(())
         }
         EnergyCommand::Monthly { device, year } => {
-            let y = year.unwrap_or(chrono::Local::now().year());
+            let y = year.unwrap_or(i32::from(local_today().year()));
             let dev = resolve::resolve_device(ctx, device).await?;
             let data = dev
                 .get_power_usage_month(y)

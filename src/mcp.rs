@@ -542,9 +542,7 @@ impl<S: Source> Toolset for TplinkTools<S> {
                 "List TP-Link devices",
                 "Lists the Kasa and Tapo devices on the user's account, each outlet of a strip \
                  as its own row, changing nothing. Use it to find a device's exact name and what \
-                 the tools can change on it. Returns items with name, kind, online, strip, \
-                 controls (empty when none) and energy, plus returned, \
-                 next_cursor and note.",
+                 the tools can change on it. Each item's controls are empty when none apply.",
             )
             .input::<DevicesArgs>()
             .output::<DevicesResult>(),
@@ -552,8 +550,7 @@ impl<S: Source> Toolset for TplinkTools<S> {
                 STATE_TOOL,
                 "Read a TP-Link device's state",
                 "Reads one device's state, changing nothing. Use it to answer whether a \
-                 light or plug is on. Returns name, online, power, brightness, hue, saturation, \
-                 color_temp_k, a strip's outlets and note; a field not reported is absent.",
+                 light or plug is on. A field the device does not report is absent.",
             )
             .input::<StateArgs>()
             .output::<DeviceState>(),
@@ -561,9 +558,8 @@ impl<S: Source> Toolset for TplinkTools<S> {
                 ENERGY_TOOL,
                 "Read a TP-Link plug's energy use",
                 "Reads a plug's energy meter, changing nothing. Use it for what \
-                 something draws now or used over a month or year. Returns device, and power_w, \
-                 voltage_v, current_a and total_kwh for now, or periods with year, month, day \
-                 and energy_kwh.",
+                 something draws now or used over a month or year. Without year it returns the \
+                 readings now; with one, periods.",
             )
             .input::<EnergyArgs>()
             .output::<EnergyResult>(),
@@ -1053,20 +1049,25 @@ fn read_energy(device: &Listed, period: Period, raw: &Value) -> Result<EnergyRes
 }
 
 /// A provider failure as a tool error, with the fix that one has.
+/// An error with a typed reason is `CliError::Detailed`, so the match is on its kind. A
+/// keychain failure with a reason (a dialog left unanswered, a login session the server
+/// outlived) keeps the library's fix, which says nothing stored is lost.
 fn tool_err(e: CliError) -> ToolError {
-    match e {
-        CliError::NotFound(m) => ToolError::not_found(m).with_fix(format!(
+    match e.base() {
+        CliError::NotFound(m) => ToolError::not_found(m.clone()).with_fix(format!(
             "Call {DEVICES_TOOL} for the exact names, then call again"
         )),
         // A person's answer to a prompt, or a keyring that is not running: not a bad session.
-        CliError::Keychain(m) => ToolError::other(format!("the keychain could not be used: {m}"))
-            .with_fix(if cfg!(target_os = "macos") {
-                "Ask the user to allow `tplc` in the keychain prompt, or in Keychain Access, then \
+        CliError::Keychain(m) if e.reason().is_none() => ToolError::other(format!(
+            "the keychain could not be used: {m}"
+        ))
+        .with_fix(if cfg!(target_os = "macos") {
+            "Ask the user to allow `tplc` in the keychain prompt, or in Keychain Access, then \
                  call the tool again"
-            } else {
-                "Ask the user to unlock or start their desktop keyring, then call the tool again"
-            }),
-        other => other.into(),
+        } else {
+            "Ask the user to unlock or start their desktop keyring, then call the tool again"
+        }),
+        _ => e.into(),
     }
 }
 

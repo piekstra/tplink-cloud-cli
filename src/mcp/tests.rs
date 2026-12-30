@@ -1060,6 +1060,33 @@ fn a_keychain_failure_is_not_called_a_bad_session() {
     assert!(text.contains(wording), "{text}");
 }
 
+/// A keychain dialog left unanswered (exit 3, `key_not_read`) keeps the library's fix: nothing
+/// stored is lost, and a new sign-in is not asked for.
+#[test]
+fn a_key_not_read_asks_for_no_sign_in() {
+    let (tools, fake) = home();
+    *fake.open_fails.borrow_mut() = Some(
+        CliError::Keychain("the keychain's dialog was not answered in 60 s".into())
+            .because(pk_cli_core::Reason::KeyNotRead),
+    );
+    let text = failed(&tools, DEVICES_TOOL, json!({}));
+    assert!(text.contains("Nothing stored is lost"), "{text}");
+    assert!(!text.contains("auth login"), "{text}");
+}
+
+/// A `NotFound` with a reason still gets the devices tool's fix.
+#[test]
+fn a_detailed_not_found_still_points_at_the_devices_tool() {
+    let (tools, fake) = home();
+    *fake.open_fails.borrow_mut() = Some(
+        CliError::NotFound("no device named `porch`".into())
+            .because(pk_cli_core::Reason::Provider("no-device")),
+    );
+    let text = failed(&tools, DEVICES_TOOL, json!({}));
+    assert!(text.contains(DEVICES_TOOL), "{text}");
+    assert!(text.contains("exact names"), "{text}");
+}
+
 // ---- the live path, against a stub of the clouds -------------------------------------------
 
 /// A keychain the tests can share with the source that opens it.
