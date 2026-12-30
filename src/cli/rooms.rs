@@ -217,7 +217,7 @@ async fn app_server_url(ctx: &Ctx<'_>, tokens: &mut TokenSet) -> Result<String, 
     // A failed cache write is not worth failing the command over.
     let _ = ctx
         .sessions
-        .remember_app_server(&url, now + APP_SERVER_TTL_SECS);
+        .remember_app_server(&tokens.username, &url, now + APP_SERVER_TTL_SECS);
     Ok(url)
 }
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1 — 2026-12-30
+
+- cli-common v0.60.0, up from v0.29.0. `self-update` re-signs with the Apple Development identity when the keychain has one, so an update no longer brings back a keychain dialog.
+- **A command that nobody watches no longer waits for ever for the keychain.** Without a terminal it ends after 60 seconds with exit 3 (`key_not_read`). Do not run it again at once, since each run raises another dialog: answer the dialog first. `TPLC_KEYCHAIN_WAIT` sets another wait in seconds, `0` for none. The MCP tools say nothing stored is lost and ask for no new sign-in, and Tapo's gap in `devices` no longer suggests `tplc auth login` for it.
+- A token renewal, or caching the Tapo app server, stops with exit 3 (`account_mismatch`) and sends nothing when another account signed in while the command ran.
+- `energy daily` and `energy monthly` take this year and month from jiff, which rmcp already builds, in place of chrono, which is unmaintained (RUSTSEC-2026-0543). On Windows it reads the time zone from a bundled database.
+- cli-common's crates are AGPL-3.0-only from v0.38.1, so the built `tplc` links AGPL code. This crate's own license is unchanged.
+- The MCP tools' descriptions are shorter, to stay inside the 8,000-character budget now that each list's output schema carries `warnings`.
+
 ## 0.4.0 — 2026-11-04
 
 - Windows: releases attach `tplc-x86_64-pc-windows-msvc.tar.gz`, and the `.mcpb` runs there. A session too long for one Windows credential is split and read back as one.

@@ -23,7 +23,7 @@
 use std::future::Future;
 use std::path::PathBuf;
 
-use pk_cli_auth::refresh_lock::RefreshLock;
+use pk_cli_auth::refresh_lock::{RefreshLock, Renewing};
 use pk_cli_core::CliError;
 use pk_cli_secrets::CredentialStore;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -271,9 +271,17 @@ impl<S: SecretItems> Sessions<S> {
 
     /// Cache the Tapo app-server URL in the session as it is now, under the lock a renewal holds.
     /// A copy read earlier could carry a refresh token TP-Link has since retired, or a session
-    /// `auth logout` has since removed, so only these two fields come from this process.
-    pub fn remember_app_server(&self, url: &str, expires_at: u64) -> Result<(), CliError> {
+    /// `auth logout` has since removed, so only these two fields come from this process. The
+    /// URL is `username`'s: a session another account has signed in to since is left alone.
+    pub fn remember_app_server(
+        &self,
+        username: &str,
+        url: &str,
+        expires_at: u64,
+    ) -> Result<(), CliError> {
+        let same = |latest: &TokenSet| Ok(same_account(latest, username));
         self.renewal_lock()?.renew(
+            Renewing::For(&same),
             || {
                 self.stored()?
                     .ok_or_else(|| AppError::NotAuthenticated.into())
@@ -399,7 +407,10 @@ pub async fn refresh<S: SecretItems>(
     verbose: bool,
 ) -> Result<(), CliError> {
     let refused = access_token(tokens, cloud);
+    let username = tokens.username.clone();
+    let same = |latest: &TokenSet| Ok(same_account(latest, &username));
     *tokens = sessions.renewal_lock()?.renew(
+        Renewing::For(&same),
         || {
             sessions
                 .stored()?
@@ -414,6 +425,14 @@ pub async fn refresh<S: SecretItems>(
         },
     )?;
     Ok(())
+}
+
+/// Whether `latest` is still the session of the account a command started with. The one item
+/// (`session`) holds whichever account signed in last, so a sign-in as another account while a
+/// command ran must not hand that command the other account's tokens. TP-Link's username is an
+/// email address, and it does not tell case apart.
+fn same_account(latest: &TokenSet, username: &str) -> bool {
+    latest.username.eq_ignore_ascii_case(username)
 }
 
 fn access_token(tokens: &TokenSet, cloud: CloudType) -> Option<&str> {
@@ -859,7 +878,11 @@ mod tests {
         let (sessions, _dir) =
             sessions_with(MemStore::new("piekstra.tplc").with(SESSION_KEY, &blob("renewed")));
         sessions
-            .remember_app_server("https://app-server.example.com", 1_700_000_000)
+            .remember_app_server(
+                "user@example.com",
+                "https://app-server.example.com",
+                1_700_000_000,
+            )
             .unwrap();
         let stored = sessions.stored().unwrap().unwrap();
         assert_eq!(stored.token, "renewed");
@@ -875,7 +898,11 @@ mod tests {
     fn remembering_the_app_server_after_a_logout_stores_nothing() {
         let (sessions, _dir) = sessions_with(MemStore::new("piekstra.tplc"));
         assert!(sessions
-            .remember_app_server("https://app-server.example.com", 1_700_000_000)
+            .remember_app_server(
+                "user@example.com",
+                "https://app-server.example.com",
+                1_700_000_000
+            )
             .is_err());
         assert!(sessions.store.keys().is_empty());
     }
@@ -921,6 +948,61 @@ mod tests {
         let mut held = tokens("old");
         block_on(refresh(&sessions, &mut held, CloudType::Kasa, false)).unwrap();
         assert_eq!(held.token, "new");
+    }
+
+    /// Another account signed in while this process held a token: nothing is sent or stored
+    /// for it, and the command stops with exit 3.
+    #[test]
+    fn a_refresh_after_a_sign_in_as_another_account_sends_nothing() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut other = tokens("other");
+        other.username = "someone-else@example.com".into();
+        other.refresh_token = Some("dummy-refresh".into());
+        other.regional_url = format!("http://{}", listener.local_addr().unwrap());
+        let other_blob = serde_json::to_string(&other).unwrap();
+        let (sessions, _dir) =
+            sessions_with(MemStore::new("piekstra.tplc").with(SESSION_KEY, &other_blob));
+        let mut held = tokens("old");
+        let err = block_on(refresh(&sessions, &mut held, CloudType::Kasa, false)).unwrap_err();
+        assert_eq!(err.exit_code(), 3);
+        assert_eq!(err.reason(), Some(pk_cli_core::Reason::AccountMismatch));
+        assert_eq!(held.token, "old");
+        assert_eq!(sessions.stored().unwrap().unwrap().token, "other");
+        assert!(listener.accept().is_err(), "the grant was sent");
+    }
+
+    /// The same account, its address typed in another case at sign-in, is still renewed.
+    #[test]
+    fn the_account_is_matched_without_regard_to_case() {
+        let mut renewed = tokens("new");
+        renewed.username = "USER@example.com".into();
+        let (sessions, _dir) = sessions_with(
+            MemStore::new("piekstra.tplc")
+                .with(SESSION_KEY, &serde_json::to_string(&renewed).unwrap()),
+        );
+        let mut held = tokens("old");
+        block_on(refresh(&sessions, &mut held, CloudType::Kasa, false)).unwrap();
+        assert_eq!(held.token, "new");
+    }
+
+    /// A URL resolved for one account is not cached in another's session.
+    #[test]
+    fn remembering_the_app_server_for_another_account_stores_nothing() {
+        let (sessions, _dir) =
+            sessions_with(MemStore::new("piekstra.tplc").with(SESSION_KEY, &blob("k")));
+        let err = sessions
+            .remember_app_server(
+                "someone-else@example.com",
+                "https://app-server.example.com",
+                1_700_000_000,
+            )
+            .unwrap_err();
+        assert_eq!(err.reason(), Some(pk_cli_core::Reason::AccountMismatch));
+        assert_eq!(
+            sessions.stored().unwrap().unwrap().tapo_app_server_url,
+            None
+        );
     }
 
     /// `logout` ran while this process held a token: it stays logged out.

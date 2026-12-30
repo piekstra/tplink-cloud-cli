@@ -16,6 +16,9 @@ allow = [
     "Unicode-3.0",
     "Unicode-DFS-2016",
     "CDLA-Permissive-2.0",
+    # cli-common's pk-cli-* crates, whose tags from v0.38.1 on carry it (cli-common #110).
+    # GPL-3.0 section 13 lets this crate link it.
+    "AGPL-3.0-only",
 ]
 confidence-threshold = 0.8
 
